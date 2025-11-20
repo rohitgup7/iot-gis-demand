@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IIT Bombay - Live Traffic Monitoring</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #1a1a2e;
+            color: #eee;
+        }
+        
+        #header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+        
+        h1 {
+            font-size: 2rem;
+            margin-bottom: 5px;
+        }
+        
+        #status {
+            margin-top: 10px;
+            font-size: 0.9rem;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+        }
+        
+        .status-item {
+            background: rgba(255,255,255,0.2);
+            padding: 5px 15px;
+            border-radius: 20px;
+        }
+        
+        .status-live {
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+        
+        #map {
+            height: calc(100vh - 140px);
+            width: 100%;
+        }
+        
+        .legend {
+            position: absolute;
+            bottom: 30px;
+            right: 20px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            z-index: 1000;
+        }
+        
+        .legend h4 {
+            margin: 0 0 10px 0;
+            color: #333;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin: 5px 0;
+            color: #333;
+        }
+        
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            margin-right: 10px;
+            border: 2px solid #333;
+        }
+    </style>
+</head>
+<body>
+    <div id="header">
+        <h1>🚍 IIT Bombay Live Traffic Monitoring</h1>
+        <p>Real-time passenger demand across campus</p>
+        <div id="status">
+            <span class="status-item status-live">🟢 LIVE</span>
+            <span class="status-item" id="last-update">Last update: Never</span>
+            <span class="status-item" id="total-passengers">Total: 0 passengers</span>
+        </div>
+    </div>
+    
+    <div id="map"></div>
+    
+    <div class="legend">
+        <h4>Crowd Level</h4>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #4CAF50;"></div>
+            <span>Low (0-10)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #FFC107;"></div>
+            <span>Medium (11-20)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #FF5722;"></div>
+            <span>High (21+)</span>
+        </div>
+    </div>
+    
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        // Initialize map centered on IIT Bombay
+        const map = L.map('map').setView([19.1334, 72.9133], 15);
+        
+        // Add OpenStreetMap tiles
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+        
+        // Store markers
+        const markers = {};
+        
+        // Get color based on passenger count
+        function getColor(count) {
+            if (count <= 10) return '#4CAF50';  // Green
+            if (count <= 20) return '#FFC107';  // Yellow
+            return '#FF5722';  // Red
+        }
+        
+        // Get radius based on passenger count
+        function getRadius(count) {
+            return Math.max(10, count * 2);
+        }
+        
+        // Update map with latest data
+        async function updateMap() {
+            try {
+                const response = await fetch('http://localhost:5000/latest');
+                const result = await response.json();
+                
+                if (result.status === 'success') {
+                    const data = result.data;
+                    let totalPassengers = 0;
+                    
+                    data.forEach(node => {
+                        totalPassengers += node.passenger_count;
+                        
+                        // Create or update marker
+                        if (markers[node.node_id]) {
+                            // Update existing marker
+                            const marker = markers[node.node_id];
+                            marker.setStyle({
+                                color: getColor(node.passenger_count),
+                                fillColor: getColor(node.passenger_count),
+                                radius: getRadius(node.passenger_count)
+                            });
+                            marker.getPopup().setContent(`
+                                <b>${node.node_name}</b><br>
+                                Passengers: <b>${node.passenger_count}</b><br>
+                                <small>${new Date(node.timestamp).toLocaleTimeString()}</small>
+                            `);
+                        } else {
+                            // Create new marker
+                            const marker = L.circleMarker([node.latitude, node.longitude], {
+                                color: getColor(node.passenger_count),
+                                fillColor: getColor(node.passenger_count),
+                                fillOpacity: 0.7,
+                                radius: getRadius(node.passenger_count),
+                                weight: 2
+                            }).addTo(map);
+                            
+                            marker.bindPopup(`
+                                <b>${node.node_name}</b><br>
+                                Passengers: <b>${node.passenger_count}</b><br>
+                                <small>${new Date(node.timestamp).toLocaleTimeString()}</small>
+                            `);
+                            
+                            markers[node.node_id] = marker;
+                        }
+                    });
+                    
+                    // Update status
+                    document.getElementById('last-update').textContent = 
+                        `Last update: ${new Date().toLocaleTimeString()}`;
+                    document.getElementById('total-passengers').textContent = 
+                        `Total: ${totalPassengers} passengers`;
+                }
+            } catch (error) {
+                console.error('Error fetching data:', error);
+            }
+        }
+        
+        // Update every 2 seconds
+        updateMap();
+        setInterval(updateMap, 2000);
+    </script>
+</body>
+</html>
